@@ -365,6 +365,7 @@ html{scroll-padding-top:12px;scroll-padding-bottom:168px}
 .alt-hint b{color:var(--ink);font-weight:700}
 .ver{text-align:center;margin-top:8px}
 button{-webkit-user-select:none;user-select:none}
+.sum-list li b small{display:inline}
 </style>
 </head>
 <body>
@@ -1049,9 +1050,11 @@ function renderWork(){
   if (sc) h += '<div class="nudge"><p><b>' + mdw(sc.date) + '</b> のやりかけの記録が残っている。</p>' +
     '<div class="nudge-btns"><button type="button" data-act="stale-done">その日の分として完了</button>' +
     '<button type="button" class="ghost" data-act="stale-drop">消す</button></div></div>';
-  if (bf && !(sc && sc.date === bf) && !(SOLO && !Object.keys(S.days).length)) h += '<div class="nudge"><p><b>' + mdw(bf) + '</b> の' + esc(MENU[kindOf(bf)].short) + '、記録がまだ。</p>' +
+  let bfH = '';
+  if (bf && !(sc && sc.date === bf) && !(SOLO && !Object.keys(S.days).length)) bfH = '<div class="nudge"><p><b>' + mdw(bf) + '</b> の' + esc(MENU[kindOf(bf)].short) + '、記録がまだ。</p>' +
     '<div class="nudge-btns"><button type="button" data-act="back" data-d="' + bf + '">やってた</button>' +
     '<button type="button" class="ghost" data-act="skip" data-d="' + bf + '">やってない</button></div></div>';
+  if (!day) h += bfH; /* 済んだ日は、まとめの下に出す */
   if (day) {
     const nx = nextSession(T), list = setsSummary(day, true);
     h += '<div class="sum"><p class="done-line"><b>おつかれ。</b>' + (nx ? '次は ' + mdw(nx) + ' の' + esc(MENU[kindOf(nx)].short) + '。' : '') + 'たんぱく質と睡眠7時間で仕上げ。</p>' +
@@ -1059,7 +1062,9 @@ function renderWork(){
       '<div><span class="lbl">今日の手応え</span><div class="seg">' +
       [[1,'余裕あり'],[2,'ちょうどいい'],[3,'きつかった']].map(f => '<button type="button" data-act="feel" data-i="' + f[0] + '" aria-pressed="' + (day.feel === f[0] ? 'true' : 'false') + '">' + f[1] + '</button>').join('') + '</div></div>' +
       '<div><label class="lbl" for="memo">メモ（書かなくてもいい）</label><textarea id="memo" maxlength="200" rows="2" placeholder="気づいたこと、次に試すこと">' + esc(day.memo || '') + '</textarea></div>' +
+      (canShareText() ? '<button type="button" class="link" data-act="share-day">今日の結果を共有する</button>' : '') +
       '<button type="button" class="link dim" data-act="undo" data-d="' + T + '">まちがえた（今日の記録を取り消す）</button></div>';
+    h += bfH;
   } else if (mf) {
     const dn0 = mf.ex.filter(exDone).length, el0 = (curOK() && S.cur.start) ? Math.max(0, Math.round((Date.now() - new Date(S.cur.start).getTime())/60000)) : -1;
     h += '<div class="sec-h" style="border:0;padding:0"><h2>今日のメニュー</h2><span>' + (el0 >= 0 && el0 <= 300 ? '開始から' + el0 + '分・' : '') + '<b>' + dn0 + '</b>/ ' + mf.ex.length + '種目</span></div>' +
@@ -1377,7 +1382,7 @@ function renderSettings(){
   h += '<div class="sec"><div class="sec-h"><h2>記録の控え</h2><span></span></div>' +
     '<button type="button" class="btn2" data-act="export">記録をテキストにして写す</button>' +
     (UI.exportText ? '<p class="cap">' + esc(UI.exportMsg || '') + '</p><textarea readonly rows="6" id="export-box" aria-label="記録のテキスト">' + esc(UI.exportText) + '</textarea>' : '<p class="cap">全部の記録を表の形のテキストにする。メモ帳などに貼っておけば控えになる。</p>') + '</div>';
-  const canShare = (() => { try { return typeof navigator.share === 'function'; } catch (e) { return false; } })();
+  const canShare = canShareText();
   h += '<div class="sec" id="move-sec"><div class="sec-h"><h2>引っ越し・控え</h2><span>' + (S.bk ? '最後に写した日 ' + md(S.bk) : '') + '</span></div>' +
     '<p class="cap">記録をまるごと1本のコードにする。別の場所で開いたこのアプリに貼ると、記録を移せる。控えとして取っておいてもいい。</p>' +
     '<button type="button" class="btn2" data-act="move-out">引っ越し用のコードを写す</button>' +
@@ -1471,6 +1476,7 @@ function partnerOf(mf, id){
   const other = pr[0] === id ? pr[1] : pr[0];
   return mf.ex.find(x => x.id === other) || null;
 }
+function canShareText(){ try { return typeof navigator.share === 'function'; } catch (e) { return false; } }
 function recSet(id, val){
   const mf = liveMenu(), e = mf && mf.ex.find(x => x.id === id); if (!e || S.days[T]) return;
   ensureCur(); if (!S.cur.start) S.cur.start = new Date().toISOString();
@@ -1675,6 +1681,10 @@ document.addEventListener('click', ev => {
     case 'cfg-u': S.cfg.restU = Math.max(15, Math.min(300, S.cfg.restU + i)); S.pending.settings = 'set'; commit(); break;
     case 'cfg-l': S.cfg.restL = Math.max(15, Math.min(300, S.cfg.restL + i)); S.pending.settings = 'set'; commit(); break;
     case 'beep': { const c = audio(); if (c) { tone(c.currentTime + 0.02, 880, 0.2); tone(c.currentTime + 0.27, 880, 0.2); tone(c.currentTime + 0.52, 1175, 0.2); } break; }
+    case 'share-day': { const day = S.days[T]; if (!day) break; const st = fullStats(), k = day.kind;
+      const txt = '筋トレ ' + md(T) + ' ' + (MENU[k] ? MENU[k].name + MENU[k].sub : '自主トレ') + ' 達成（通算' + st.total + '回・連続' + st.cur + '回）';
+      try { navigator.share({text: txt}).catch(() => {}); } catch (e) {}
+      break; }
     case 'move-share': { const code = moveCode();
       try { navigator.share({title:'筋トレ スタンプ帳の控え', text: code}).then(() => { S.bk = T; saveLocal(); UI.moveMsg = '控えを送った。'; UI.moveText = ''; render(); }, () => {}); } catch (e) {}
       break; }
