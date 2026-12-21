@@ -18,9 +18,9 @@ self.addEventListener('fetch', e => {
     }
     return;
   }
-  /* ページ本体は新しいものを先に取りに行き、つながらないときだけ控えを出す */
+  /* ページ本体は新しいものを先に取りに行き（ブラウザの古い控えは使わず確かめる）、つながらないときだけ控えを出す */
   e.respondWith(
-    fetch(r).then(res => { if (res && res.ok) { const cp = res.clone(); caches.open(CACHE).then(c => c.put(r, cp)); } return res; })
+    fetch(r, {cache: 'no-cache'}).then(res => { if (res && res.ok) { const cp = res.clone(); caches.open(CACHE).then(c => c.put(r, cp)); } return res; })
       .catch(() => caches.match(r, {ignoreSearch: true}).then(hit => hit || caches.match('./')))
   );
 });
