@@ -94,6 +94,7 @@ ol,ul{list-style:none}
 .hero{padding:14px 16px 0}
 .eyebrow{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:13px;font-weight:700}
 .eyebrow .phase{color:var(--ink-2);text-align:right}
+.late{font-size:12px;color:var(--ink-2);margin-top:6px}
 .hero-main{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:10px;min-height:104px}
 .hero-label{font-size:13px;color:var(--ink-2);font-weight:700}
 .hero h1{font-family:var(--font-d);font-weight:400;font-size:38px;line-height:1.1;letter-spacing:.01em;text-wrap:balance}
@@ -518,11 +519,14 @@ const dow = s => toDate(s).getUTCDay();
 const diffDays = (a,b) => Math.round((toDate(b) - toDate(a)) / 864e5);
 /* 日付は日本時間の朝4時で切り替える。夜ふかしして0時を過ぎても、その日の分として付く */
 const DAY_SHIFT_MS = 4 * 3600 * 1000;
-function todayJST(){
-  const p = new Intl.DateTimeFormat('en-US',{timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(Date.now() - DAY_SHIFT_MS));
+function jstDate(shift){
+  const p = new Intl.DateTimeFormat('en-US',{timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(Date.now() - shift));
   const g = t => p.find(x => x.type === t).value;
   return g('year') + '-' + g('month') + '-' + g('day');
 }
+const todayJST = () => jstDate(DAY_SHIFT_MS);
+/* 0時を過ぎて朝4時までの間（暦の日付は次の日だが、アプリの上では前の日の分） */
+const lateNight = () => jstDate(0) !== jstDate(DAY_SHIFT_MS);
 const mdw = s => Number(s.slice(5,7)) + '/' + Number(s.slice(8,10)) + '(' + DOW[dow(s)] + ')';
 const md = s => Number(s.slice(5,7)) + '/' + Number(s.slice(8,10));
 const longDate = s => Number(s.slice(5,7)) + '月' + Number(s.slice(8,10)) + '日（' + DOW[dow(s)] + '）';
@@ -549,7 +553,7 @@ const rangeText = e => (e.side ? '左右' : '') + e.lo + '〜' + e.hi + e.unit;
    日ごとの記録は data/users/<自分>/<日付>。体重は w<日付>、設定は settings、やりかけは cur。
    ===================================================================== */
 const KEY = 'kintore-stamp.v1';
-const VERSION = '2026.12.22';
+const VERSION = '2026.12.25';
 const DEF_CFG = () => ({lv:{}, goal:{}, sound:true, auto:true, alt:true, restU:60, restL:90, theme:'auto'});
 const THEMES = [['auto','端末に合わせる'],['light','明るい'],['dark','暗い']];
 let S = {days:{}, w:{}, h:{}, cfg:DEF_CFG(), cur:null, pending:{}, skip:'', seen:{}, bk:''};
@@ -718,7 +722,7 @@ function stats(t){
     const days = weekDays(mon);
     if (days.length && days[days.length-1] <= t && days.every(d => covered(d,t))) perfectN++;
   }
-  return {cur:run, best, schedDone, total:Object.keys(S.days).length, soFar:sch.length, perfect:perfectN > 0, perfectN};
+  return {cur:run, best, schedDone, total:Object.keys(S.days).length, soFar:sch.length - (sch.length && stillOpen(sch[sch.length-1],t) ? 1 : 0), perfect:perfectN > 0, perfectN};
 }
 /* 回数の記録を古い順にたどって、種目ごとの履歴と記録更新を出す */
 function logIndex(){
@@ -749,7 +753,7 @@ function bestBefore(id, lv, before){ let b = null; (LX.hist[id] || []).forEach(x
 function advice(e, lv, ph){
   const prev = prevFor(e.id, lv, T);
   if (!prev) return {text:'この版は初めての記録。' + rangeText(e) + 'を目安に、' + (ph === 0 ? 'あと2〜3回残してやめる。' : 'あと1〜2回で限界まで。')};
-  const txt = '前回 ' + prev.arr.join('・') + '（' + mdw(prev.d) + '）。';
+  const txt = '前回 ' + prev.arr.join('・') + e.unit + '（' + md(prev.d) + '）。';
   if (prev.arr.length >= e.sets && prev.arr.every(v => v >= e.hi) && lv < e.ladder.length-1) return {text: txt + '全セットで上限の' + e.hi + e.unit + 'に届いた。きつい版へ進む頃合い。', up:true};
   if (prev.mx < e.lo && lv > 0) return {text: txt + '下限の' + e.lo + e.unit + 'に届かないなら、楽な版にしていい。', down:true};
   const g = S.cfg.goal[e.id];
@@ -965,6 +969,7 @@ function renderHero(st){
   const rk = rankOf(st.total);
   setHTML($('hero'),
     '<p class="eyebrow"><span>' + longDate(T) + '</span><span class="phase">' + esc(phase) + '</span></p>' +
+    (!day && !over && T >= START && lateNight() ? '<p class="late">0時を過ぎたけど、朝4時までは' + md(T) + 'の分として付く。</p>' : '') +
     '<div class="hero-main"><div><p class="hero-label">' + label + '</p><h1>' + title + '</h1><p class="hero-note">' + note + '</p>' +
     (chips ? '<div class="chips">' + chips + '</div>' : '') + '</div>' +
     '<div class="slot">' + (day ? hanko(T) : '<div class="empty">' + (mf ? 'ここに押す' : '休') + '</div>') + '</div></div>' +
@@ -1075,12 +1080,12 @@ function renderWork(){
       const st = dn ? '<span class="st done" aria-hidden="true">✓</span>' : logged.length ? '<span class="st part" aria-hidden="true">' + logged.length + '/' + e.sets + '</span>' : '<span class="st" aria-hidden="true">' + (i+1) + '</span>';
       h += '<li class="ex' + (dn ? ' done' : '') + '" id="ex-' + e.id + '"><button type="button" class="ex-h" data-act="open" data-id="' + e.id + '" aria-expanded="' + (open ? 'true' : 'false') + '">' + st +
         '<span class="ex-t"><span class="ex-name">' + esc(e.n) + '</span><span class="ex-meta">' + esc(e.t) + '｜' + e.sets + 'セット × ' + rangeText(e) + '</span>' +
-        (!logged.length && !dn && pv ? '<span class="ex-prev">前回 ' + pv.arr.join('・') + e.unit + '</span>' : '') + '</span>' +
+        (!logged.length && !dn && pv && !open ? '<span class="ex-prev">前回 ' + pv.arr.join('・') + e.unit + '</span>' : '') + '</span>' +
         '<span class="ex-r' + (pr ? ' pr' : '') + '">' + (logged.length ? logged.join('・') + (pr ? '<small>記録更新</small>' : '') : (open ? '' : '<small style="color:var(--ai)">' + (S.seen.log ? '›' : '記録する') + '</small>')) + '</span></button>' +
         (open ? loggerHTML(e, mf.ph) : '') + '</li>';
     });
     const all = mf.ex.every(exDone);
-    h += '</ol><div class="cta-wrap" id="cta"><button type="button" class="cta" data-act="done">今日の分、完了！<span class="cta-sub">' + (all ? 'ぜんぶ終わった。スタンプを押す' : '押すとスタンプが付く') + '</span></button></div>' +
+    h += '</ol><div class="cta-wrap" id="cta"><button type="button" class="cta" data-act="done">今日の分、完了！<span class="cta-sub">' + (all ? 'ぜんぶ終わった。スタンプを押す' : dn0 || mf.ex.some(e => curSets(e.id).length) ? 'あと' + (mf.ex.length - dn0) + '種目。ここで押してもスタンプは付く' : '押すとスタンプが付く') + '</span></button></div>' +
       '<p class="rule">' + esc(PHASES[mf.ph].rule) + '。2〜3秒で下ろして、深い所で一瞬止める。回数を付けずに完了だけ押してもいい。</p>' +
       (mf.picked ? '<button type="button" class="link dim" data-act="unpick">このメニューをやめて、休みの表示に戻す</button>' : '');
   } else if (T <= END) {
@@ -1132,7 +1137,7 @@ function renderProg(st){
   const rate = st.soFar ? Math.round(st.schedDone/st.soFar*100) : 0;
   setHTML($('l-prog'),
     '<div class="sec-h"><h2>3月31日までの75回</h2><span>残り' + left + '日</span></div>' +
-    '<p class="big">' + st.schedDone + '<small>/ ' + TOTAL + '回　ここまでの実施率 ' + rate + '%</small></p>' +
+    '<p class="big">' + st.schedDone + '<small>/ ' + TOTAL + '回' + (st.soFar ? '　ここまでの実施率 ' + rate + '%' : '') + '</small></p>' +
     '<div class="grid75" aria-hidden="true">' + h + '</div><div class="phases">' + phs + '</div>');
 }
 function weekSummary(mon){
@@ -1251,7 +1256,7 @@ function renderCal(){
   let ms = '';
   if (cm <= T.slice(0,7)) {
     const mEnd = cm + '-' + pad(dim), upTo = mEnd < T ? mEnd : T;
-    const sch = schedUpTo(upTo).filter(d => d.slice(0,7) === cm), cov = sch.filter(d => covered(d, T)).length;
+    const sch = schedUpTo(upTo).filter(d => d.slice(0,7) === cm && !stillOpen(d, T)), cov = sch.filter(d => covered(d, T)).length;
     const ds = Object.keys(S.days).filter(d => d.slice(0,7) === cm);
     let mSets = 0; ds.forEach(d => { const st = S.days[d].sets; if (st) for (const id of Object.keys(st)) mSets += st[id].length; });
     const mPr = Object.keys(LX.prDays).filter(d => d.slice(0,7) === cm).reduce((a,d) => a + LX.prDays[d].length, 0);
@@ -1338,7 +1343,7 @@ function renderMenuTab(){
     m.ids.forEach((id,i) => {
       const e = EX[id], open = UI.mopen === id, lv = lvOf(id);
       h += '<button type="button" class="mrow" data-act="mopen" data-id="' + id + '" aria-expanded="' + (open ? 'true' : 'false') + '"><i>' + (i+1) + '</i>' +
-        '<span class="ex-t"><span class="ex-name">' + esc(e.n) + '</span><span class="ex-meta">' + esc(e.t) + '｜' + (e.fromFeb && ph < 2 ? '2月から' : setsIn(e, ph) + 'セット') + ' × ' + rangeText(e) + '</span></span>' +
+        '<span class="ex-t"><span class="ex-name">' + esc(e.n) + '</span><span class="ex-meta">' + esc(e.t) + '｜' + (e.fromFeb && ph < 2 ? '2月から｜' : setsIn(e, ph) + 'セット × ') + rangeText(e) + '</span></span>' +
         '<span class="chev">' + (open ? '閉じる' : 'やり方') + '</span></button>';
       if (open) h += '<div class="mbody">' + guideHTML(e) +
         '<div class="srow"><span>目標<small>1セットでこの' + (e.unit === '秒' ? '秒数' : '回数') + 'を目指す</small></span><span class="mini"><button type="button" class="step" data-act="goal" data-id="' + id + '" data-i="-1" aria-label="目標を下げる">−</button><b>' + (S.cfg.goal[id] ? S.cfg.goal[id] + e.unit : 'なし') + '</b><button type="button" class="step" data-act="goal" data-id="' + id + '" data-i="1" aria-label="目標を上げる">＋</button></span></div>' +
@@ -1362,7 +1367,7 @@ function syncText(){
 function renderSettings(){
   const c = S.cfg, sw = (act, on, label) => '<button type="button" class="sw" data-act="' + act + '" aria-pressed="' + (on ? 'true' : 'false') + '" aria-label="' + label + '"></button>';
   const mini = (act, v) => '<span class="mini"><button type="button" class="step" data-act="' + act + '" data-i="-15" aria-label="短く">−</button><b>' + v + '秒</b><button type="button" class="step" data-act="' + act + '" data-i="15" aria-label="長く">＋</button></span>';
-  let h = '<h1 class="ptitle">設定</h1><div class="sec"><div class="sec-h"><h2>休憩タイマー</h2><span></span></div><div>' +
+  let h = '<h1 class="ptitle">設定</h1><div class="sec"><div class="sec-h"><h2>進め方と休憩</h2><span></span></div><div>' +
     '<div class="srow"><span>セットを記録したら自動で始める</span>' + sw('cfg-auto', c.auto, '自動で始める') + '</div>' +
     '<div class="srow"><span>上半身の日は2種目を交互に進める<small>1と2、3と4を、1セットずつ行き来する</small></span>' + sw('cfg-alt', c.alt, '交互に進める') + '</div>' +
     '<div class="srow"><span>上半身の日の休憩</span>' + mini('cfg-u', c.restU) + '</div>' +
